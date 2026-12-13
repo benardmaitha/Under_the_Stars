@@ -9,6 +9,9 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
+import Welcome from "./Welcome";
+import Checkout from "./Checkout";
+import { loadTickets, openCheckout, useTickets } from "./tickets";
 
 type Page = "home" | "events" | "gallery" | "team" | "merch" | "soon";
 type EventItem = {
@@ -408,7 +411,20 @@ function SectionLabel({ children }: { children: ReactNode }) {
   );
 }
 
-function TicketLink({ className = "solid-button", children = "Get tickets" }) {
+/* When tickets are live on this site the button opens the built-in M-Pesa checkout.
+   If the ticket service is unreachable or no event is on sale, it falls back to the original Haaafla link. */
+function TicketLink({ className = "solid-button", children = "Get tickets" }: { className?: string; children?: ReactNode }) {
+  const { live } = useTickets();
+  if (live) {
+    const label = typeof children === "string" ? children.replace(/\s*on Haaafla/i, "") : children;
+    return (
+      <button type="button" className={className} onClick={() => openCheckout()}>
+        <Icon name="ticket" />
+        <span>{label}</span>
+        <Arrow />
+      </button>
+    );
+  }
   return (
     <a className={className} href={TICKET_URL} target="_blank" rel="noreferrer">
       <Icon name="ticket" />
@@ -438,6 +454,11 @@ function App() {
   const [filter, setFilter] = useState("All");
   const [lightbox, setLightbox] = useState<number | null>(null);
   const [scrolled, setScrolled] = useState(false);
+  const { live } = useTickets();
+
+  useEffect(() => {
+    loadTickets();
+  }, []);
 
   useEffect(() => {
     const onScroll = () =>
@@ -548,16 +569,31 @@ function App() {
 
       <Footer navigate={navigate} />
 
-      <a
-        className={`float-ticket ${scrolled && !menuOpen && lightbox === null ? "show" : ""}`}
-        href={TICKET_URL}
-        target="_blank"
-        rel="noreferrer"
-        aria-label="Get Sol and Beats tickets"
-      >
-        <Icon name="ticket" />
-        <span>Get tickets</span>
-      </a>
+      {live ? (
+        <button
+          type="button"
+          className={`float-ticket ${scrolled && !menuOpen && lightbox === null ? "show" : ""}`}
+          onClick={() => openCheckout()}
+          aria-label="Get tickets"
+        >
+          <Icon name="ticket" />
+          <span>Get tickets</span>
+        </button>
+      ) : (
+        <a
+          className={`float-ticket ${scrolled && !menuOpen && lightbox === null ? "show" : ""}`}
+          href={TICKET_URL}
+          target="_blank"
+          rel="noreferrer"
+          aria-label="Get Sol and Beats tickets"
+        >
+          <Icon name="ticket" />
+          <span>Get tickets</span>
+        </a>
+      )}
+
+      <Checkout />
+      <Welcome />
 
       {lightbox !== null && (
         <div className="lightbox" role="dialog" aria-modal="true" aria-label="Photo viewer">
@@ -832,6 +868,7 @@ function Events({ openEvent }: { openEvent: (event: EventItem) => void }) {
 }
 
 function EventDetail({ event, back }: { event: EventItem; back: () => void }) {
+  const { live } = useTickets();
   return (
     <div className="event-detail">
       <button className="back-button" onClick={back}>
@@ -865,7 +902,7 @@ function EventDetail({ event, back }: { event: EventItem; back: () => void }) {
           </div>
         </dl>
         <TicketLink>Get tickets on Haaafla</TicketLink>
-        <small>Secure external checkout via Haaafla.</small>
+        <small>{live ? "Secure M-Pesa checkout." : "Secure external checkout via Haaafla."}</small>
       </div>
     </div>
   );
