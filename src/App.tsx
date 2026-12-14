@@ -1151,6 +1151,7 @@ function Footer({ navigate }: { navigate: (page: Page) => void }) {
               {item === "merch" ? "Shop" : item}
             </button>
           ))}
+          <a href="/portal" className="staff-link">Staff login</a>
         </nav>
         <div className="footer-actions">
           <a href={INSTAGRAM_URL} target="_blank" rel="noreferrer" aria-label="Instagram" title="Instagram">

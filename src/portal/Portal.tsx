@@ -29,7 +29,10 @@ function GoogleButton({ clientId, onCredential }: { clientId: string; onCredenti
   return <div ref={ref} className="pt-google" />;
 }
 
-function Login({ team, onSession }: { team?: string; onSession: (token: string) => void }) {
+function Login({ team: teamFromLink, onSession }: { team?: string; onSession: (token: string) => void }) {
+  const [who, setWho] = useState<"owner" | "organiser" | "crew">(teamFromLink ? "crew" : "owner");
+  const [teamName, setTeamName] = useState(teamFromLink || "");
+  const team = who === "crew" ? teamName.trim() || undefined : undefined;
   const [u, setU] = useState(""); const [p, setP] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const [gid, setGid] = useState("");
   useEffect(() => { api<any>("/config").then((c) => setGid(c.googleClientId || "")).catch(() => {}); }, []);
@@ -45,8 +48,15 @@ function Login({ team, onSession }: { team?: string; onSession: (token: string) 
     <div className="pt-login">
       <form onSubmit={submit}>
         <img src="/brand/uts-logo.png" alt="Under The Stars" />
-        <h1>{team ? "Crew login" : "Portal login"}</h1>
-        <p>{team ? `Team link: ${team}` : "Organisers, crew and the site owner sign in here."}</p>
+        <h1>Portal login</h1>
+        <p>I am signing in as:</p>
+        <div className="pt-who-pick" role="tablist">
+          {([["owner", "Site owner"], ["organiser", "Event organiser"], ["crew", "Organiser's crew"]] as const).map(([k, l]) => (
+            <button type="button" key={k} className={who === k ? "on" : ""} onClick={() => setWho(k)}>{l}</button>
+          ))}
+        </div>
+        {who === "crew" && <input value={teamName} onChange={(e) => setTeamName(e.target.value)} placeholder="Your organiser's username (e.g. organiser1)" autoCapitalize="none" required />}
+        {who === "crew" && <p>Co-organisers and scanners: use the username and password your organiser gave you.</p>}
         <input value={u} onChange={(e) => setU(e.target.value)} placeholder="Username or email" autoCapitalize="none" autoComplete="username" required />
         <input type="password" value={p} onChange={(e) => setP(e.target.value)} placeholder="Password" autoComplete="current-password" required />
         {err && <p className="pt-err" role="alert">{err}</p>}
