@@ -43,7 +43,7 @@ let seeded = false;
 export async function ensureSeed(s: Store) {
   if (seeded) return;
   if (await s.get("meta/seeded")) return void (seeded = true);
-  const pw = process.env.OWNER_PASSWORD;
+  const pw = (process.env.OWNER_PASSWORD || "").trim();
   if (!pw) return; // owner can't be created until OWNER_PASSWORD is set in Netlify
   if (!(await s.create("meta/seeded", { at: now() }))) return void (seeded = true);
   const settings = await getSettings(s);
@@ -90,12 +90,14 @@ export function issueSession(u: User) { return { token: signToken({ sub: u.id, r
 
 export async function login(s: Store, ident: string, password: string, team?: string) {
   await ensureSeed(s);
+  if ((process.env.JWT_SECRET || "").length < 16) throw new HttpError(503, "Portal isn't set up yet: add JWT_SECRET (16+ characters) in Netlify → Site configuration → Environment variables, then redeploy.");
+  if (!(await s.get("meta/seeded"))) throw new HttpError(503, "Portal isn't set up yet: add OWNER_PASSWORD (and OWNER_EMAIL) in Netlify → Site configuration → Environment variables, then redeploy the site.");
   const key = `throttle/${un(ident) || "x"}`;
   const th = await s.get<{ n: number; until: number }>(key);
   if (th && th.value.until > now()) throw new HttpError(429, "Too many wrong attempts. Wait 15 minutes and try again.");
   let u = await findUser(s, ident);
-  if (u && u.id === "owner" && process.env.OWNER_RESET_NOW === "true" && process.env.OWNER_PASSWORD && password === process.env.OWNER_PASSWORD) {
-    u.passHash = await hashPassword(process.env.OWNER_PASSWORD); u.mustChange = false; await s.put(`users/${u.id}`, u);
+  if (u && u.id === "owner" && process.env.OWNER_RESET_NOW === "true" && process.env.OWNER_PASSWORD && password === process.env.OWNER_PASSWORD.trim()) {
+    u.passHash = await hashPassword(process.env.OWNER_PASSWORD.trim()); u.mustChange = false; await s.put(`users/${u.id}`, u);
   }
   const ok = u && !u.disabled && (await verifyPassword(password, u.passHash));
   if (ok && team) {
@@ -107,6 +109,11 @@ export async function login(s: Store, ident: string, password: string, team?: st
     throw new HttpError(401, "Wrong username or password.");
   }
   await s.del(key);
+  const envEmail = (process.env.OWNER_EMAIL || "").trim().toLowerCase();
+  if (u!.id === "owner" && envEmail && u!.email !== envEmail && (await s.create(`u-email/${envEmail}`, { id: "owner" }))) {
+    if (u!.email) await s.del(`u-email/${u!.email}`);
+    u!.email = envEmail; await s.put(`users/owner`, u);
+  }
   return issueSession(u!);
 }
 
