@@ -105,7 +105,8 @@ export default async (req: Request) => {
     return json({ error: "Not found" }, 404);
   } catch (e: any) {
     if (e instanceof HttpError) return json({ error: e.message }, e.status);
-    console.error("api error", e);
-    return json({ error: "Something went wrong on our side. Please try again." }, 500);
+    console.error("api error", m, path, e?.stack || e);
+    // Staff-facing detail so a real fault can be diagnosed from the screen (no secrets are ever in these messages)
+    return json({ error: `Something went wrong on our side. Technical detail: ${String(e?.message || e).slice(0, 220)}` }, 500);
   }
 };
