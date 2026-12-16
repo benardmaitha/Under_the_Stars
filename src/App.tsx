@@ -11,21 +11,10 @@ import {
 } from "react";
 import Welcome from "./Welcome";
 import Checkout from "./Checkout";
-import { loadTickets, openCheckout, useTickets } from "./tickets";
+import { FONTS, loadTickets, openCheckout, useTickets, type PubEvent } from "./tickets";
 
 type Page = "home" | "events" | "gallery" | "team" | "merch" | "soon";
-type EventItem = {
-  id: string;
-  title: string;
-  date: string;
-  venue: string;
-  city: string;
-  price: string;
-  image: string;
-  description: string;
-};
 
-const TICKET_URL = "https://haaafla.com/event/sol-beats-dcb2a9a3";
 const INSTAGRAM_URL = "https://www.instagram.com/underthestars.ke?cplk=OWw5Zmw5Z2Uzcjlz";
 const EMAIL = "hello@underthestars.co.ke";
 // Add your WhatsApp number here in international format, no "+" or spaces (e.g. "254712345678")
@@ -45,20 +34,6 @@ const media = {
   petras: asset("brand/dj-petras.jpg"),
   memory: (n: number) => asset(`gallery/memory-${String(n).padStart(2, "0")}.jpg`),
 };
-
-const events: EventItem[] = [
-  {
-    id: "sol-and-beats",
-    title: "Sol & Beats",
-    date: "28 November · 8PM—6AM",
-    venue: "Giryama Paradise",
-    city: "Kilifi",
-    price: "Tickets on Haaafla",
-    image: media.solSign,
-    description:
-      "Our sun-soaked, bass-heavy escape returns for edition three. One long night in Kilifi, built around good sound, big energy and the people who make it unforgettable.",
-  },
-];
 
 const gallery = [
   {
@@ -411,33 +386,53 @@ function SectionLabel({ children }: { children: ReactNode }) {
   );
 }
 
-/* When tickets are live on this site the button opens the built-in M-Pesa checkout.
-   If the ticket service is unreachable or no event is on sale, it falls back to the original Haaafla link. */
-function TicketLink({ className = "solid-button", children = "Get tickets" }: { className?: string; children?: ReactNode }) {
+/* Opens the built-in M-Pesa checkout. If no event is on sale yet it points people to Instagram instead of a dead end. */
+function TicketLink({ className = "solid-button", children = "Get tickets", eventId }: { className?: string; children?: ReactNode; eventId?: string }) {
   const { live } = useTickets();
   if (live) {
-    const label = typeof children === "string" ? children.replace(/\s*on Haaafla/i, "") : children;
     return (
-      <button type="button" className={className} onClick={() => openCheckout()}>
+      <button type="button" className={className} onClick={() => openCheckout(eventId)}>
         <Icon name="ticket" />
-        <span>{label}</span>
+        <span>{children}</span>
         <Arrow />
       </button>
     );
   }
   return (
-    <a className={className} href={TICKET_URL} target="_blank" rel="noreferrer">
+    <a className={className} href={INSTAGRAM_URL} target="_blank" rel="noreferrer">
       <Icon name="ticket" />
-      <span>{children}</span>
+      <span>Tickets soon · follow us</span>
       <Arrow />
     </a>
   );
 }
 
-function Marquee() {
+/* Title in the font the organiser picked; last word gets the accent colour like the original design */
+function EventTitle({ ev, big = false }: { ev: PubEvent; big?: boolean }) {
+  const f = FONTS[ev.fontStyle] || FONTS.classic;
+  const words = ev.title.trim().split(/\s+/);
+  const last = words.pop() || "";
+  const long = ev.title.length > 16;
+  return (
+    <h1
+      className={`ev-title ${big ? "big" : ""} ${long ? "long" : ""}`}
+      style={{ fontFamily: f.family, letterSpacing: f.spacing, lineHeight: f.lh }}
+    >
+      {words.length > 0 && <>{words.join(" ")} </>}
+      <span>{last}</span>
+    </h1>
+  );
+}
+
+function Marquee({ ev }: { ev?: PubEvent }) {
+  const bits = ev ? [ev.title.toUpperCase(), ev.venue.toUpperCase(), ev.city.toUpperCase(), ev.timeText.toUpperCase()].filter(Boolean) : ["UNDER THE STARS", "HOME-GROWN MUSIC", "CULTURE", "NIGHTLIFE", "KENYA"];
   const copy = Array.from({ length: 5 }, (_, index) => (
     <span key={index}>
-      SOL & BEATS <i>✦</i> GIRYAMA PARADISE <i>✦</i> KILIFI <i>✦</i> 8PM TILL 6AM <i>✦</i>
+      {bits.map((b, k) => (
+        <span key={k}>
+          {b} <i>✦</i>{" "}
+        </span>
+      ))}
     </span>
   ));
   return (
@@ -450,7 +445,7 @@ function Marquee() {
 function App() {
   const [page, setPage] = useState<Page>("home");
   const [menuOpen, setMenuOpen] = useState(false);
-  const [selectedEvent, setSelectedEvent] = useState<EventItem | null>(null);
+  const [selectedEvent, setSelectedEvent] = useState<PubEvent | null>(null);
   const [filter, setFilter] = useState("All");
   const [lightbox, setLightbox] = useState<number | null>(null);
   const [scrolled, setScrolled] = useState(false);
@@ -569,7 +564,7 @@ function App() {
 
       <Footer navigate={navigate} />
 
-      {live ? (
+      {live && (
         <button
           type="button"
           className={`float-ticket ${scrolled && !menuOpen && lightbox === null ? "show" : ""}`}
@@ -579,17 +574,6 @@ function App() {
           <Icon name="ticket" />
           <span>Get tickets</span>
         </button>
-      ) : (
-        <a
-          className={`float-ticket ${scrolled && !menuOpen && lightbox === null ? "show" : ""}`}
-          href={TICKET_URL}
-          target="_blank"
-          rel="noreferrer"
-          aria-label="Get Sol and Beats tickets"
-        >
-          <Icon name="ticket" />
-          <span>Get tickets</span>
-        </a>
       )}
 
       <Checkout />
@@ -634,8 +618,10 @@ function Home({
   openEvent,
 }: {
   navigate: (page: Page) => void;
-  openEvent: (event: EventItem) => void;
+  openEvent: (event: PubEvent) => void;
 }) {
+  const { events } = useTickets();
+  const ev = events[0];
   const moveCollage = (event: MouseEvent<HTMLElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
     event.currentTarget.style.setProperty(
@@ -656,15 +642,23 @@ function Home({
         <Doodle name="dhow" className="d-boat float" />
         <Doodle name="star" className="d-star-a twinkle" />
         <div className="hero-copy">
-          <p className="hero-kicker">KILIFI · EDITION THREE · 8PM—6AM</p>
-          <h1>
-            SOL <small>&</small>
-            <br />
-            <span>BEATS</span>
-          </h1>
-          <p className="hero-note">The coast is calling. We’re taking the night all the way.</p>
+          <p className="hero-kicker">
+            {ev ? `${ev.city} · ${ev.dateText}`.toUpperCase() : "UNDER THE STARS · KENYA"}
+          </p>
+          {ev ? (
+            <EventTitle ev={ev} big />
+          ) : (
+            <h1 className="ev-title big">
+              THE NEXT
+              <br />
+              <span>NIGHT</span>
+            </h1>
+          )}
+          <p className="hero-note">
+            {ev ? ev.tagline || "The coast is calling. We’re taking the night all the way." : "Date and tickets drop soon. Follow us so you don’t miss it."}
+          </p>
           <div className="hero-actions">
-            <TicketLink>Get into it</TicketLink>
+            <TicketLink eventId={ev?.id}>Get into it</TicketLink>
             <button className="text-button" onClick={() => navigate("gallery")}>
               See the world <Arrow />
             </button>
@@ -672,25 +666,30 @@ function Home({
         </div>
         <div className="poster-stack">
           <div className="poster-shadow" />
-          <img
-            className="hero-poster"
-            src={media.solSign}
-            alt="Sol and Beats edition three poster"
-          />
-          <img className="poster-card card-one" src={media.petras} alt="" />
-          <img className="poster-card card-two" src={media.mvera} alt="" />
+          {ev?.image ? (
+            <img className="hero-poster" src={ev.image} alt={`${ev.title} poster`} />
+          ) : ev ? (
+            <div className="hero-poster poster-date">
+              <small>{ev.weekday}</small>
+              <b>{ev.day}</b>
+              <span>{ev.month}</span>
+            </div>
+          ) : (
+            <div className="hero-poster poster-date">
+              <img src={media.logo} alt="Under The Stars" />
+            </div>
+          )}
           <span className="sticker sticker-one">
             GOOD MUSIC
             <br />
             NO SLEEP
           </span>
-          <span className="sticker sticker-two">03</span>
         </div>
         <button className="scroll-pill" onClick={() => navigate("events")}>
           Explore ↓
         </button>
       </section>
-      <Marquee />
+      <Marquee ev={ev} />
       <TicketStrip />
 
       <section className="intro section-pad">
@@ -718,46 +717,43 @@ function Home({
         </div>
       </section>
 
-      <section className="featured section-pad">
-        <Doodle name="constellation" className="d-constellation" />
-        <Doodle name="waves" className="d-waves" />
-        <div className="section-heading">
-          <div>
-            <SectionLabel>Now boarding</SectionLabel>
-            <h2>
-              ONE NIGHT.
-              <br />
-              <i>FULL VOLUME.</i>
-            </h2>
-          </div>
-          <span className="edition">
-            EDITION
-            <br />
-            N° 03
-          </span>
-        </div>
-        <div className="featured-layout">
-          <button
-            className="featured-image"
-            onClick={() => {
-              navigate("events");
-              openEvent(events[0]);
-            }}
-          >
-            <img src={media.solCups} alt="Sol and Beats edition three campaign artwork" />
-            <span className="image-tag">View event</span>
-          </button>
-          <div className="event-meta">
-            <span className="date-bubble">28 NOV</span>
-            <h3>
-              GIRYAMA
-              <br />
-              <span>PARADISE, KILIFI</span>
-            </h3>
-            <p>{events[0].description}</p>
-            <TicketLink>Get tickets on Haaafla</TicketLink>
-          </div>
-        </div>
+      <section className={`featured section-pad ${ev ? "" : "hide"}`}>
+        {ev && (
+          <>
+            <div className="section-heading">
+              <div>
+                <SectionLabel>Now boarding</SectionLabel>
+                <h2>
+                  {ev.title.toUpperCase()}
+                </h2>
+              </div>
+            </div>
+            <div className="featured-layout">
+              <button
+                className="featured-image"
+                onClick={() => {
+                  navigate("events");
+                  openEvent(ev);
+                }}
+              >
+                {ev.image ? <img src={ev.image} alt={`${ev.title} artwork`} /> : <div className="poster-date flat"><small>{ev.weekday}</small><b>{ev.day}</b><span>{ev.month}</span></div>}
+                <span className="image-tag">View event</span>
+              </button>
+              <div className="event-meta">
+                <span className="date-bubble">
+                  {ev.day} {ev.month.toUpperCase()}
+                </span>
+                <h3>
+                  {ev.venue.toUpperCase()}
+                  <br />
+                  <span>{ev.city.toUpperCase()}</span>
+                </h3>
+                <p>{ev.description}</p>
+                <TicketLink eventId={ev.id}>Get tickets</TicketLink>
+              </div>
+            </div>
+          </>
+        )}
       </section>
 
       <section className="lineup section-pad">
@@ -770,7 +766,7 @@ function Home({
             <br />
             <i>ZERO FILLER.</i>
           </h2>
-          <p>A glimpse into the artists and sounds shaping edition three.</p>
+          <p>A glimpse into the artists and sounds from past nights.</p>
         </div>
         <div className="lineup-cards">
           {[media.bigBros, media.mvera, media.petras].map((image, index) => (
@@ -833,76 +829,117 @@ function Home({
   );
 }
 
-function Events({ openEvent }: { openEvent: (event: EventItem) => void }) {
-  return (
-    <div className="page">
-      <PageHero
-        eyebrow="The next one"
-        title={
-          <>
-            SOL &<br />
-            <i>BEATS 03</i>
-          </>
-        }
-        note="Kilifi. Sunset to sunrise."
-        doodle="sun"
-      />
-      <section className="event-feature section-pad">
-        <button className="event-poster" onClick={() => openEvent(events[0])}>
-          <img src={events[0].image} alt="Sol and Beats event artwork" />
-          <span>View details ↗</span>
-        </button>
-        <div className="event-info">
-          <span>{events[0].date}</span>
-          <h2>{events[0].title}</h2>
-          <p>
-            {events[0].venue}, {events[0].city}
-          </p>
-          <p className="event-description">{events[0].description}</p>
-          <TicketLink>Book on Haaafla</TicketLink>
-        </div>
-      </section>
-      <Marquee />
+function PosterOrDate({ ev }: { ev: PubEvent }) {
+  return ev.image ? (
+    <img src={ev.image} alt={`${ev.title} artwork`} />
+  ) : (
+    <div className="poster-date flat">
+      <small>{ev.weekday}</small>
+      <b>{ev.day}</b>
+      <span>{ev.month}</span>
     </div>
   );
 }
 
-function EventDetail({ event, back }: { event: EventItem; back: () => void }) {
-  const { live } = useTickets();
+function Events({ openEvent }: { openEvent: (event: PubEvent) => void }) {
+  const { events, loaded } = useTickets();
+  return (
+    <div className="page">
+      <PageHero
+        eyebrow="Upcoming nights"
+        title={
+          <>
+            THE NEXT
+            <br />
+            <i>ONE</i>
+          </>
+        }
+        note="Sunset to sunrise. Pick your night."
+        doodle="sun"
+      />
+      <section className="event-feature section-pad">
+        {loaded && events.length === 0 && (
+          <div className="event-empty">
+            <h2>New dates dropping soon</h2>
+            <p>We’re cooking up the next night. Follow us on Instagram to be the first to know.</p>
+            <TicketLink>Follow us</TicketLink>
+          </div>
+        )}
+        {events.map((ev) => (
+          <article className="event-row" key={ev.id}>
+            <button className="event-poster" onClick={() => openEvent(ev)} aria-label={`View ${ev.title}`}>
+              <PosterOrDate ev={ev} />
+              <span>View details ↗</span>
+            </button>
+            <div className="event-info">
+              <span>{ev.dateText}</span>
+              <h2 style={{ fontFamily: (FONTS[ev.fontStyle] || FONTS.classic).family }}>{ev.title}</h2>
+              <p>
+                {ev.venue}, {ev.city}
+              </p>
+              <p className="event-description">{ev.description}</p>
+              <TicketLink eventId={ev.id}>Get tickets</TicketLink>
+            </div>
+          </article>
+        ))}
+      </section>
+      <Marquee ev={events[0]} />
+    </div>
+  );
+}
+
+function EventDetail({ event, back }: { event: PubEvent; back: () => void }) {
+  const { live, events } = useTickets();
+  const ev = events.find((e) => e.id === event.id) || event; // fresh stock/prices
+  const from = ev.types.length ? Math.min(...ev.types.map((t) => t.price)) : 0;
   return (
     <div className="event-detail">
       <button className="back-button" onClick={back}>
         ← All events
       </button>
       <div className="detail-image">
-        <img src={event.image} alt={`${event.title} artwork`} />
+        <PosterOrDate ev={ev} />
       </div>
       <div className="detail-copy">
-        <SectionLabel>{event.date}</SectionLabel>
-        <h1>{event.title}</h1>
-        <p>{event.description}</p>
+        <SectionLabel>{ev.dateText}</SectionLabel>
+        <h1 style={{ fontFamily: (FONTS[ev.fontStyle] || FONTS.classic).family }}>{ev.title}</h1>
+        {ev.tagline && <p className="detail-tagline">{ev.tagline}</p>}
+        <p>{ev.description}</p>
         <dl>
           <div>
             <dt>Location</dt>
             <dd>
-              {event.venue}, {event.city}
+              {ev.venue}, {ev.city}
             </dd>
           </div>
           <div>
-            <dt>Doors</dt>
-            <dd>8:00 PM — 6:00 AM</dd>
+            <dt>Time</dt>
+            <dd>{ev.timeText}</dd>
           </div>
           <div>
             <dt>Tickets</dt>
-            <dd>{event.price}</dd>
-          </div>
-          <div>
-            <dt>Energy</dt>
-            <dd>All the way up</dd>
+            <dd>{ev.types.length ? `${from === 0 ? "Free" : `From KES ${from.toLocaleString("en-KE")}`}` : "Coming soon"}</dd>
           </div>
         </dl>
-        <TicketLink>Get tickets on Haaafla</TicketLink>
-        <small>{live ? "Secure M-Pesa checkout." : "Secure external checkout via Haaafla."}</small>
+        {ev.types.length > 1 && (
+          <ul className="detail-types">
+            {ev.types.map((t) => (
+              <li key={t.id}>
+                <b>{t.name}</b> <span>{t.price === 0 ? "Free" : `KES ${t.price.toLocaleString("en-KE")}`}</span>
+                {t.remaining === 0 && <em> · sold out</em>}
+              </li>
+            ))}
+          </ul>
+        )}
+        <TicketLink eventId={ev.id}>Get tickets</TicketLink>
+        {live && <small>Secure M-Pesa checkout. Tickets arrive instantly.</small>}
+        {ev.gallery.length > 0 && (
+          <div className="detail-gallery">
+            {ev.gallery.map((g) => (
+              <img key={g} src={g} alt={`${ev.title}`} loading="lazy" />
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -1180,27 +1217,32 @@ function Footer({ navigate }: { navigate: (page: Page) => void }) {
 }
 
 function TicketStrip() {
+  const { events } = useTickets();
+  const ev = events[0];
+  if (!ev) return null;
   return (
     <section className="ticket-strip section-pad" aria-label="Tickets">
       <div className="ticket-card">
         <div className="ticket-date">
-          <small>SAT</small>
-          <b>28</b>
-          <span>NOV</span>
+          <small>{ev.weekday.toUpperCase()}</small>
+          <b>{ev.day}</b>
+          <span>{ev.month.toUpperCase()}</span>
         </div>
         <div className="ticket-body">
-          <span className="ticket-kicker">Edition three</span>
-          <h2>Sol &amp; Beats</h2>
+          <span className="ticket-kicker">Next up</span>
+          <h2>{ev.title}</h2>
           <ul>
             <li>
-              <Icon name="clock" /> 8PM — 6AM
+              <Icon name="clock" /> {ev.timeText}
             </li>
             <li>
-              <Icon name="pin" /> Giryama Paradise, Kilifi
+              <Icon name="pin" /> {ev.venue}, {ev.city}
             </li>
           </ul>
         </div>
-        <TicketLink className="solid-button ticket-cta">Get tickets</TicketLink>
+        <TicketLink className="solid-button ticket-cta" eventId={ev.id}>
+          Get tickets
+        </TicketLink>
       </div>
     </section>
   );

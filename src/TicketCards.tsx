@@ -11,7 +11,7 @@ function Qr({ code }: { code: string }) {
   return src ? <img src={src} alt={`QR code ${code}`} /> : <div className="qr-wait" />;
 }
 
-export function TicketCards({ tickets, event, buyer }: { tickets: TicketRow[]; event: { title: string; dateText: string; venue: string; city: string } | null; buyer: string }) {
+export function TicketCards({ tickets, event, buyer }: { tickets: TicketRow[]; event: { title: string; dateText: string; venue: string; city: string; image?: string } | null; buyer: string }) {
   return (
     <div className="tk-list">
       {tickets.map((t, i) => (
@@ -22,6 +22,7 @@ export function TicketCards({ tickets, event, buyer }: { tickets: TicketRow[]; e
               {i + 1}/{tickets.length}
             </b>
           </div>
+          {event?.image && <img className="tk-poster" src={event.image} alt="" />}
           <h3>{event?.title}</h3>
           <p className="tk-meta">
             {event?.dateText} · {event?.venue}, {event?.city}

@@ -18,7 +18,28 @@ export type TicketType = { id: string; name: string; price: number; capacity: nu
 export type EventRec = {
   id: string; organiserId: string; title: string; dateText: string; startsAt?: string; venue: string; city: string;
   description: string; image?: string; status: "draft" | "live" | "closed"; types: TicketType[]; createdAt: number;
+  endsAt?: string; tagline?: string; fontStyle?: string; gallery?: string[];
 };
+export const FONT_STYLES = ["classic", "marker", "elegant", "tall", "retro"];
+
+/** "2026-12-31T20:00" (+ optional end) -> display bits. Times are Nairobi local time as typed. */
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const LOCAL = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+const hh = (s: string) => { const h = +s.slice(11, 13), m = s.slice(14, 16); const h12 = h % 12 || 12; return `${h12}${m !== "00" ? ":" + m : ""}${h < 12 ? "AM" : "PM"}`; };
+export function whenInfo(startsAt?: string, endsAt?: string) {
+  if (!startsAt || !LOCAL.test(startsAt)) return null;
+  const d = new Date(startsAt.slice(0, 10) + "T00:00:00Z");
+  const weekday = DOW[d.getUTCDay()], day = d.getUTCDate(), month = MON[d.getUTCMonth()];
+  const timeText = endsAt && LOCAL.test(endsAt) ? `${hh(startsAt)} — ${hh(endsAt)}` : hh(startsAt);
+  return { weekday, day, month, year: d.getUTCFullYear(), timeText, dateText: `${weekday} ${day} ${month} · ${timeText}` };
+}
+const eatMs = (local: string) => Date.parse(local + ":00Z") - 3 * 3600_000;
+export function hasEnded(ev: EventRec) {
+  if (!ev.startsAt || !LOCAL.test(ev.startsAt)) return false;
+  const end = ev.endsAt && LOCAL.test(ev.endsAt) ? eatMs(ev.endsAt) : eatMs(ev.startsAt) + 14 * 3600_000;
+  return end < Date.now();
+}
 
 const HOLD_MS = 6 * 60_000;
 const pad = (n: number) => String(n).padStart(13, "0");
@@ -267,10 +288,17 @@ export const canAccessEvent = (u: User, ev: EventRec) => u.role === "owner" || t
 
 export async function publicEvents(s: Store) {
   const out = [];
-  for (const ev of (await allEvents(s)).filter((e) => e.status === "live").sort((a, b) => a.createdAt - b.createdAt)) {
+  const live = (await allEvents(s)).filter((e) => e.status === "live" && !hasEnded(e));
+  live.sort((a, b) => (a.startsAt && b.startsAt ? a.startsAt.localeCompare(b.startsAt) : a.startsAt ? -1 : b.startsAt ? 1 : a.createdAt - b.createdAt));
+  for (const ev of live) {
     const types = [];
     for (const t of ev.types) { const st = await stockOf(s, t.id); types.push({ id: t.id, name: t.name, price: t.price, description: t.description || "", maxPerOrder: t.maxPerOrder, remaining: Math.max(0, t.capacity - st.sold - st.held) }); }
-    out.push({ id: ev.id, title: ev.title, dateText: ev.dateText, startsAt: ev.startsAt || "", venue: ev.venue, city: ev.city, description: ev.description, image: ev.image || "", types });
+    const w = whenInfo(ev.startsAt, ev.endsAt);
+    out.push({
+      id: ev.id, title: ev.title, tagline: ev.tagline || "", dateText: w?.dateText || ev.dateText, startsAt: ev.startsAt || "", endsAt: ev.endsAt || "",
+      day: w?.day ?? null, month: w?.month || "", weekday: w?.weekday || "", timeText: w?.timeText || "", venue: ev.venue, city: ev.city, description: ev.description,
+      image: ev.image || "", gallery: ev.gallery || [], fontStyle: ev.fontStyle || "classic", types,
+    });
   }
   return out;
 }
@@ -312,10 +340,19 @@ export async function saveEvent(s: Store, u: User, body: any, id?: string) {
   for (const gone of prev.values()) if ((await stockOf(s, gone.id)).sold > 0) throw bad(`"${gone.name}" has sales and can't be removed.`);
   if (!types.length) throw bad("Add at least one ticket type.");
   const status = ["draft", "live", "closed"].includes(body.status) ? body.status : ev?.status || "draft";
+  const startsAt = cleanText(body.startsAt, 20), endsAt = cleanText(body.endsAt, 20);
+  if (startsAt && !LOCAL.test(startsAt)) throw bad("Pick the start date and time from the calendar.");
+  if (endsAt && !LOCAL.test(endsAt)) throw bad("Pick the end date and time from the calendar.");
+  if (startsAt && endsAt && endsAt <= startsAt) throw bad("The end time must be after the start time.");
+  if (status === "live" && !startsAt && !ev?.dateText) throw bad("Set the event date before putting it live.");
+  const w = whenInfo(startsAt, endsAt);
+  const imgOk = (v: unknown) => (/^(https?:\/\/|\/)/.test(String(v || "")) ? String(v).slice(0, 400) : "");
   const rec: EventRec = {
-    id: ev?.id || uid(), organiserId, title, dateText: cleanText(body.dateText, 60), startsAt: cleanText(body.startsAt, 40),
+    id: ev?.id || uid(), organiserId, title, dateText: w?.dateText || cleanText(ev?.dateText, 60), startsAt, endsAt, tagline: cleanText(body.tagline, 90),
+    fontStyle: FONT_STYLES.includes(body.fontStyle) ? body.fontStyle : "classic",
+    gallery: (Array.isArray(body.gallery) ? body.gallery : []).map(imgOk).filter(Boolean).slice(0, 6),
     venue: cleanText(body.venue, 80), city: cleanText(body.city, 60), description: cleanText(body.description, 800),
-    image: /^(https?:\/\/|\/)/.test(String(body.image || "")) ? String(body.image).slice(0, 400) : "", status, types, createdAt: ev?.createdAt || now(),
+    image: imgOk(body.image), status, types, createdAt: ev?.createdAt || now(),
   };
   await s.put(`events/${rec.id}`, rec);
   return rec;
@@ -378,6 +415,7 @@ export async function createOrder(s: Store, body: any) {
   const mode = paymentsMode();
   const ev = (await s.get<EventRec>(`events/${String(body.eventId)}`))?.value;
   if (!ev || ev.status !== "live") throw new HttpError(404, "This event isn't on sale.");
+  if (hasEnded(ev)) throw new HttpError(410, "This event has already taken place.");
   if (!settings.salesOpen) throw new HttpError(503, "Ticket sales are paused right now. Please check back soon.");
   const name = cleanText(body.name, 60);
   const phone = normalizePhone(body.phone);
@@ -710,4 +748,23 @@ export function health() {
     simulate: mp.simulate(),
     callbacks: mp.callbackSecret() ? { stk: `${siteUrl()}/api/mpesa/stk/<secret>/<order>`, b2cResult: `${siteUrl()}/api/mpesa/b2c-result/<secret>/<id>`, note: "These are generated per payment automatically — nothing to paste into Daraja." } : null,
   };
+}
+
+
+/* ============================== images ============================== */
+export async function saveImage(s: Store, u: User, b64: string) {
+  if (u.role === "scanner") throw new HttpError(403, "Not allowed.");
+  const data = String(b64 || "").replace(/^data:[^,]+,/, "");
+  if (data.length < 100 || data.length > 1_500_000) throw bad("Image is too big. Please choose a smaller one.");
+  const head = Buffer.from(data.slice(0, 24), "base64");
+  const type = head[0] === 0xff && head[1] === 0xd8 ? "image/jpeg" : head[0] === 0x89 && head[1] === 0x50 ? "image/png" : head.slice(0, 4).toString() === "RIFF" ? "image/webp" : "";
+  if (!type) throw bad("Please upload a JPG, PNG or WebP image.");
+  const id = uid() + uid();
+  await s.put(`img/${id}`, { type, b64: data, by: u.id, at: now() });
+  return { url: `/api/img/${id}` };
+}
+export async function getImage(s: Store, id: string) {
+  const r = (await s.get<{ type: string; b64: string }>(`img/${String(id).replace(/[^a-z0-9]/g, "")}`))?.value;
+  if (!r) throw new HttpError(404, "Not found.");
+  return { type: r.type, bytes: Buffer.from(r.b64, "base64") };
 }

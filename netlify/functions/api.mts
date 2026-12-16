@@ -59,6 +59,11 @@ export default async (req: Request) => {
       return new Response(new Uint8Array(png), { headers: { "content-type": "image/png", "cache-control": "public, max-age=31536000, immutable" } });
     }
 
+    if (m === "GET" && seg[0] === "img" && seg[1]) {
+      const img = await core.getImage(s, seg[1]);
+      return new Response(new Uint8Array(img.bytes), { headers: { "content-type": img.type, "cache-control": "public, max-age=31536000, immutable" } });
+    }
+
     /* ---------- auth ---------- */
     if (m === "POST" && path === "/auth/login") { const b = await body(req); return json(await core.login(s, String(b.username || ""), String(b.password || ""), b.team ? String(b.team) : undefined)); }
     if (m === "POST" && path === "/auth/google") return json(await core.googleLogin(s, String((await body(req)).credential || "")));
@@ -76,6 +81,7 @@ export default async (req: Request) => {
       if (m === "GET" && seg[3] === "attendees") return json({ rows: await core.attendees(s, u, seg[2], Number(url.searchParams.get("offset") || 0), Math.min(200, Number(url.searchParams.get("limit") || 100))) });
       if (m === "GET" && seg[3] === "orders") return json({ rows: await core.recentOrders(s, u, seg[2]) });
     }
+    if (m === "POST" && path === "/admin/upload") return json(await core.saveImage(s, await auth(req, s), String((await body(req)).data || "")));
     if (m === "POST" && path === "/scan") { const u = await auth(req, s); const b = await body(req); return json(await core.scan(s, u, String(b.code || ""), b.eventId ? String(b.eventId) : undefined)); }
 
     // team / users (owner manages everyone, organisers manage their own crew)

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { kes } from "../api";
+import { FONTS } from "../tickets";
 import { bpsToPct, copy, downloadCsv, fmtTime, pctToBps, useP } from "./shared";
 
 export function useLoad<T>(path: string, deps: unknown[] = []) {
@@ -53,12 +54,52 @@ export function Overview({ go }: { go: (t: string) => void }) {
 type TypeRow = { id?: string; name: string; price: string; capacity: string; maxPerOrder: string; description: string; sold?: number };
 const blankType = (): TypeRow => ({ name: "General", price: "1000", capacity: "100", maxPerOrder: "10", description: "" });
 
+/** Shrinks a photo in the browser so uploads are quick on mobile data. */
+async function shrink(file: File, max = 1500): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img: HTMLImageElement = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error("Couldn't read that image.")); i.src = url; });
+    const k = Math.min(1, max / Math.max(img.width, img.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.84).split(",")[1];
+  } finally { URL.revokeObjectURL(url); }
+}
+
+function ImagePicker({ value, onChange, multi = false, label }: { value: string[]; onChange: (v: string[]) => void; multi?: boolean; label: string }) {
+  const { call, toast } = useP();
+  const [busy, setBusy] = useState(false);
+  const add = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setBusy(true);
+    try {
+      const urls: string[] = [];
+      for (const f of Array.from(files).slice(0, multi ? 6 - value.length : 1)) {
+        const r = await call<{ url: string }>("/admin/upload", { body: { data: await shrink(f) } });
+        urls.push(r.url);
+      }
+      onChange(multi ? [...value, ...urls] : urls);
+    } catch (e: any) { toast(e.message || "Upload failed", true); } finally { setBusy(false); }
+  };
+  return (
+    <div className="pt-imgs">
+      {value.map((u) => (<div className="pt-img" key={u}><img src={u} alt="" /><button type="button" aria-label="Remove image" onClick={() => onChange(value.filter((x) => x !== u))}>×</button></div>))}
+      {(multi ? value.length < 6 : !value.length) && (
+        <label className="pt-upload">{busy ? "Uploading…" : label}<input type="file" accept="image/*" multiple={multi} onChange={(e) => { add(e.target.files); e.target.value = ""; }} disabled={busy} /></label>
+      )}
+    </div>
+  );
+}
+
 function EventEditor({ ev, organisers, done }: { ev: any | null; organisers: any[]; done: () => void }) {
   const { me, call, toast } = useP();
   const [f, setF] = useState({
-    title: ev?.title || "", dateText: ev?.dateText || "", venue: ev?.venue || "", city: ev?.city || "", description: ev?.description || "", image: ev?.image || "",
-    status: ev?.status || "draft", organiserId: ev?.organiserId || organisers[0]?.id || "",
+    title: ev?.title || "", tagline: ev?.tagline || "", startsAt: ev?.startsAt || "", endsAt: ev?.endsAt || "", venue: ev?.venue || "", city: ev?.city || "",
+    description: ev?.description || "", status: ev?.status || "draft", organiserId: ev?.organiserId || organisers[0]?.id || "", fontStyle: ev?.fontStyle || "classic",
   });
+  const [poster, setPoster] = useState<string[]>(ev?.image ? [ev.image] : []);
+  const [gallery, setGallery] = useState<string[]>(ev?.gallery || []);
   const [types, setTypes] = useState<TypeRow[]>(ev ? ev.types.map((t: any) => ({ id: t.id, name: t.name, price: String(t.price), capacity: String(t.capacity), maxPerOrder: String(t.maxPerOrder), description: t.description || "", sold: t.sold })) : [blankType()]);
   const [busy, setBusy] = useState(false);
   const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
@@ -66,23 +107,38 @@ function EventEditor({ ev, organisers, done }: { ev: any | null; organisers: any
   const save = async (e: React.FormEvent) => {
     e.preventDefault(); setBusy(true);
     try {
-      await call(ev ? `/admin/events/${ev.id}` : "/admin/events", { method: ev ? "PUT" : "POST", body: { ...f, types: types.map(({ sold, ...t }) => t) } });
+      await call(ev ? `/admin/events/${ev.id}` : "/admin/events", { method: ev ? "PUT" : "POST", body: { ...f, image: poster[0] || "", gallery, types: types.map(({ sold, ...t }) => t) } });
       toast("Event saved ✓"); done();
     } catch (x: any) { toast(x.message, true); } finally { setBusy(false); }
   };
   return (
     <form className="pt-card pt-form" onSubmit={save}>
       <h3 className="pt-h3">{ev ? "Edit event" : "New event"}</h3>
+      {ev && !ev.startsAt && <p className="pt-warn">This event has no calendar date yet. Pick the start date below so it sorts and expires correctly.</p>}
       <div className="pt-grid">
         <label>Event name<input value={f.title} onChange={(e) => set("title", e.target.value)} required /></label>
-        <label>Date shown to buyers<input value={f.dateText} onChange={(e) => set("dateText", e.target.value)} placeholder="31 Dec · 8PM—6AM" /></label>
+        <label>One-line tagline <small>(optional)</small><input value={f.tagline} onChange={(e) => set("tagline", e.target.value)} maxLength={90} placeholder="Ring in the new year under the stars" /></label>
+        <label>Starts<input type="datetime-local" value={f.startsAt} onChange={(e) => set("startsAt", e.target.value)} /></label>
+        <label>Ends <small>(optional)</small><input type="datetime-local" value={f.endsAt} min={f.startsAt || undefined} onChange={(e) => set("endsAt", e.target.value)} /></label>
         <label>Venue<input value={f.venue} onChange={(e) => set("venue", e.target.value)} /></label>
         <label>City<input value={f.city} onChange={(e) => set("city", e.target.value)} /></label>
-        <label>Poster image link <small>(optional)</small><input value={f.image} onChange={(e) => set("image", e.target.value)} placeholder="/brand/sol-sign.jpg" /></label>
-        <label>Status<select value={f.status} onChange={(e) => set("status", e.target.value)}><option value="draft">Draft (hidden)</option><option value="live">Live (on sale)</option><option value="closed">Closed (sales off)</option></select></label>
+        <label>Status<select value={f.status} onChange={(e) => set("status", e.target.value)}><option value="draft">Draft (hidden)</option><option value="live">Live (on the website, on sale)</option><option value="closed">Closed (sales off)</option></select></label>
         {me.role === "owner" && <label>Organiser<select value={f.organiserId} onChange={(e) => set("organiserId", e.target.value)}>{organisers.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>}
       </div>
-      <label>About<textarea rows={3} value={f.description} onChange={(e) => set("description", e.target.value)} /></label>
+      <label>About<textarea rows={4} value={f.description} onChange={(e) => set("description", e.target.value)} /></label>
+
+      <h4 className="pt-h4">Look &amp; feel</h4>
+      <div className="pt-font-pick">
+        {Object.entries(FONTS).map(([k, fo]) => (
+          <button type="button" key={k} className={f.fontStyle === k ? "on" : ""} style={{ fontFamily: fo.family }} onClick={() => set("fontStyle", k)}>Aa<small style={{ fontFamily: "DM Sans" }}>{fo.label}</small></button>
+        ))}
+      </div>
+      <div className="pt-preview" style={{ fontFamily: (FONTS[f.fontStyle] || FONTS.classic).family }}>{f.title || "Your event name"}</div>
+      <label>Poster <small>(shown on the website and on every ticket)</small></label>
+      <ImagePicker value={poster} onChange={setPoster} label="+ Add poster" />
+      <label>More photos <small>(optional, up to 6, shown on the event page)</small></label>
+      <ImagePicker value={gallery} onChange={setGallery} multi label="+ Add photo" />
+
       <h4 className="pt-h4">Ticket types</h4>
       {types.map((t, i) => (
         <div className="pt-type" key={t.id || i}>
